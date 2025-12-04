@@ -1,0 +1,1 @@
+["text_length", "word_count", "avg_word_length", "sentence_count", "question_marks", "exclamation_marks", "caps_ratio", "profanity_count", "vader_negative", "vader_neutral", "vader_positive", "vader_compound", "textblob_polarity", "textblob_subjectivity", "drama_keyword_count", "drama_keyword_ratio", "comment_sentiment_mean", "comment_sentiment_std", "score_normalized"]

@@ -1,11 +1,8 @@
 """
 Feature Engineering for Reddit Drama Prediction.
 
-This module extracts features from Reddit posts and comments including:
-- Sentiment analysis (VADER, TextBlob)
-- Comment velocity and patterns
-- Text statistics
-- Engagement metrics
+Extracts features from AITA (Am I The Asshole) Reddit posts to predict
+whether the community will judge the poster negatively (YTA/ESH verdicts).
 """
 
 import pandas as pd
@@ -13,25 +10,24 @@ import numpy as np
 from textblob import TextBlob
 from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
 import re
-from typing import List, Dict
-from datetime import datetime
+from typing import Dict
 
 
 class DramaFeatureExtractor:
-    """Extract features for drama prediction from Reddit posts and comments."""
+    """Extract features for drama prediction from AITA posts."""
 
-    # Drama-triggering keywords (based on common controversial topics)
+    # Drama-triggering keywords common in controversial AITA posts
     DRAMA_KEYWORDS = [
         'divorce', 'cheating', 'affair', 'breakup', 'toxic', 'abuse', 'manipulation',
         'gaslighting', 'narcissist', 'entitled', 'disrespect', 'betrayal', 'liar',
         'sue', 'lawsuit', 'police', 'illegal', 'theft', 'stolen', 'racist', 'sexist',
         'discrimination', 'harassment', 'assault', 'violence', 'threat', 'danger',
-        'emergency', 'crisis', 'fired', 'unemployed', 'debt', 'eviction', 'homeless',
-        'custody', 'child', 'pregnant', 'abortion', 'religion', 'politics', 'trump',
-        'vaccine', 'covid', 'mask', 'gun', 'immigration', 'lgbtq', 'trans', 'gender'
+        'fired', 'unemployed', 'debt', 'eviction', 'homeless',
+        'custody', 'pregnant', 'wedding', 'inheritance', 'money', 'rent',
+        'roommate', 'landlord', 'boss', 'coworker', 'neighbor'
     ]
 
-    # Profanity indicators (simplified for demonstration)
+    # Profanity patterns
     PROFANITY_PATTERNS = [
         r'\bf+u+c+k+', r'\bs+h+i+t+', r'\bd+a+m+n+', r'\bh+e+l+l+',
         r'\ba+s+s+h+o+l+e+', r'\bb+i+t+c+h+', r'\bc+r+a+p+'
@@ -42,15 +38,7 @@ class DramaFeatureExtractor:
         self.vader = SentimentIntensityAnalyzer()
 
     def extract_text_features(self, text: str) -> Dict:
-        """
-        Extract basic text features from a string.
-
-        Args:
-            text: Input text
-
-        Returns:
-            Dictionary of text features
-        """
+        """Extract basic text features from a string."""
         if pd.isna(text) or not text:
             return {
                 'text_length': 0,
@@ -81,15 +69,7 @@ class DramaFeatureExtractor:
         }
 
     def extract_sentiment_features(self, text: str) -> Dict:
-        """
-        Extract sentiment features using VADER and TextBlob.
-
-        Args:
-            text: Input text
-
-        Returns:
-            Dictionary of sentiment features
-        """
+        """Extract sentiment features using VADER and TextBlob."""
         if pd.isna(text) or not text:
             return {
                 'vader_negative': 0,
@@ -122,15 +102,7 @@ class DramaFeatureExtractor:
         }
 
     def extract_drama_keywords(self, text: str) -> Dict:
-        """
-        Count drama-related keywords in text.
-
-        Args:
-            text: Input text
-
-        Returns:
-            Dictionary with drama keyword counts
-        """
+        """Count drama-related keywords in text."""
         if pd.isna(text) or not text:
             return {'drama_keyword_count': 0, 'drama_keyword_ratio': 0}
 
@@ -145,186 +117,83 @@ class DramaFeatureExtractor:
             'drama_keyword_ratio': keyword_ratio,
         }
 
-    def extract_post_features(self, posts_df: pd.DataFrame) -> pd.DataFrame:
+    def extract_comment_sentiment(self, comment1: str, comment2: str) -> Dict:
+        """Extract sentiment from top comments."""
+        sentiments = []
+        for comment in [comment1, comment2]:
+            if pd.notna(comment) and comment:
+                score = self.vader.polarity_scores(str(comment))['compound']
+                sentiments.append(score)
+
+        if sentiments:
+            return {
+                'comment_sentiment_mean': np.mean(sentiments),
+                'comment_sentiment_std': np.std(sentiments) if len(sentiments) > 1 else 0,
+            }
+        return {
+            'comment_sentiment_mean': 0,
+            'comment_sentiment_std': 0,
+        }
+
+    def engineer_features(self, posts_df: pd.DataFrame) -> pd.DataFrame:
         """
-        Extract all features from posts DataFrame.
+        Complete feature engineering pipeline for AITA data.
 
         Args:
-            posts_df: DataFrame with Reddit posts
+            posts_df: DataFrame with AITA posts (columns: id, title, text, verdict, comment1, comment2, score)
 
         Returns:
-            DataFrame with extracted features
+            DataFrame with all engineered features
         """
+        print("Starting feature engineering...")
         df = posts_df.copy()
 
-        # Combine title and selftext
-        df['full_text'] = df['title'].fillna('') + ' ' + df['selftext'].fillna('')
+        # Combine title and text
+        df['full_text'] = df['title'].fillna('') + ' ' + df['text'].fillna('')
 
         # Extract text features
-        print("Extracting text features...")
+        print("  Extracting text features...")
         text_features = df['full_text'].apply(self.extract_text_features)
         text_features_df = pd.DataFrame(text_features.tolist())
 
         # Extract sentiment features
-        print("Extracting sentiment features...")
+        print("  Extracting sentiment features...")
         sentiment_features = df['full_text'].apply(self.extract_sentiment_features)
         sentiment_features_df = pd.DataFrame(sentiment_features.tolist())
 
         # Extract drama keywords
-        print("Extracting drama keywords...")
+        print("  Extracting drama keywords...")
         drama_features = df['full_text'].apply(self.extract_drama_keywords)
         drama_features_df = pd.DataFrame(drama_features.tolist())
+
+        # Extract comment sentiment
+        print("  Analyzing comment sentiment...")
+        comment_features = df.apply(
+            lambda row: self.extract_comment_sentiment(row.get('comment1', ''), row.get('comment2', '')),
+            axis=1
+        )
+        comment_features_df = pd.DataFrame(comment_features.tolist())
 
         # Combine all features
         result_df = pd.concat([
             df,
             text_features_df,
             sentiment_features_df,
-            drama_features_df
+            drama_features_df,
+            comment_features_df
         ], axis=1)
 
-        return result_df
+        # Create target variable: YTA and ESH = drama (1), NTA and NAH = not drama (0)
+        print("  Creating target variable...")
+        result_df['verdict_clean'] = result_df['verdict'].str.lower().str.strip()
+        result_df['is_drama'] = result_df['verdict_clean'].isin(['yta', 'esh']).astype(int)
 
-    def extract_comment_features(
-        self,
-        posts_df: pd.DataFrame,
-        comments_df: pd.DataFrame
-    ) -> pd.DataFrame:
-        """
-        Extract aggregated features from comments for each post.
+        # Normalize score for use as feature
+        if 'score' in result_df.columns:
+            result_df['score_normalized'] = (result_df['score'] - result_df['score'].mean()) / (result_df['score'].std() + 1)
 
-        Args:
-            posts_df: DataFrame with posts
-            comments_df: DataFrame with comments
-
-        Returns:
-            DataFrame with comment-based features
-        """
-        if comments_df.empty:
-            # Return posts with zero comment features
-            comment_cols = {
-                'comment_count': 0,
-                'avg_comment_length': 0,
-                'comment_sentiment_mean': 0,
-                'comment_sentiment_std': 0,
-                'comment_score_mean': 0,
-                'comment_score_std': 0,
-                'deleted_author_ratio': 0,
-                'comment_velocity': 0,
-            }
-            for col, val in comment_cols.items():
-                posts_df[col] = val
-            return posts_df
-
-        # Calculate comment-level sentiment
-        print("Analyzing comment sentiments...")
-        comments_df['sentiment'] = comments_df['body'].apply(
-            lambda x: self.vader.polarity_scores(str(x))['compound'] if pd.notna(x) else 0
-        )
-
-        # Aggregate by post
-        comment_agg = comments_df.groupby('post_id').agg({
-            'comment_id': 'count',
-            'body': lambda x: np.mean([len(str(b)) for b in x]),
-            'sentiment': ['mean', 'std'],
-            'score': ['mean', 'std'],
-            'author': lambda x: (x == '[deleted]').sum() / len(x),
-            'created_utc': lambda x: len(x) / ((max(x) - min(x)).total_seconds() / 3600 + 1)
-        }).reset_index()
-
-        # Flatten column names
-        comment_agg.columns = [
-            'post_id',
-            'comment_count',
-            'avg_comment_length',
-            'comment_sentiment_mean',
-            'comment_sentiment_std',
-            'comment_score_mean',
-            'comment_score_std',
-            'deleted_author_ratio',
-            'comment_velocity'  # comments per hour
-        ]
-
-        # Fill NaN with 0
-        comment_agg = comment_agg.fillna(0)
-
-        # Merge with posts
-        result_df = posts_df.merge(comment_agg, on='post_id', how='left')
-        result_df = result_df.fillna(0)
+        print(f"Feature engineering complete. Shape: {result_df.shape}")
+        print(f"Drama posts (YTA/ESH): {result_df['is_drama'].sum()} ({result_df['is_drama'].mean()*100:.1f}%)")
+        print(f"Non-drama posts (NTA/NAH): {(~result_df['is_drama'].astype(bool)).sum()} ({(~result_df['is_drama'].astype(bool)).mean()*100:.1f}%)")
 
         return result_df
-
-    def create_target_variable(self, df: pd.DataFrame) -> pd.DataFrame:
-        """
-        Create the target variable (is_drama) based on locked status.
-
-        Args:
-            df: DataFrame with posts
-
-        Returns:
-            DataFrame with target variable
-        """
-        df = df.copy()
-        df['is_drama'] = df['is_locked'].astype(int)
-        return df
-
-    def engineer_features(
-        self,
-        posts_df: pd.DataFrame,
-        comments_df: pd.DataFrame = None
-    ) -> pd.DataFrame:
-        """
-        Complete feature engineering pipeline.
-
-        Args:
-            posts_df: DataFrame with Reddit posts
-            comments_df: DataFrame with comments (optional)
-
-        Returns:
-            DataFrame with all engineered features
-        """
-        print("Starting feature engineering pipeline...")
-
-        # Extract post features
-        df = self.extract_post_features(posts_df)
-
-        # Extract comment features if available
-        if comments_df is not None and not comments_df.empty:
-            df = self.extract_comment_features(df, comments_df)
-
-        # Create target variable
-        df = self.create_target_variable(df)
-
-        # Calculate time-based features
-        if 'created_utc' in df.columns:
-            df['hour_of_day'] = pd.to_datetime(df['created_utc']).dt.hour
-            df['day_of_week'] = pd.to_datetime(df['created_utc']).dt.dayofweek
-            df['is_weekend'] = df['day_of_week'].isin([5, 6]).astype(int)
-
-        # Engagement ratios
-        df['comment_to_score_ratio'] = df['num_comments'] / (df['score'] + 1)
-        df['upvote_ratio_normalized'] = df['upvote_ratio'] * 100
-
-        print(f"✓ Feature engineering complete! Shape: {df.shape}")
-        print(f"✓ Total features: {df.shape[1]}")
-
-        return df
-
-
-def main():
-    """Example usage of the DramaFeatureExtractor."""
-    # Load data
-    posts_df = pd.read_csv('data/raw/reddit_posts.csv')
-    comments_df = pd.read_csv('data/raw/reddit_comments.csv')
-
-    # Engineer features
-    extractor = DramaFeatureExtractor()
-    features_df = extractor.engineer_features(posts_df, comments_df)
-
-    # Save processed data
-    features_df.to_csv('data/processed/features.csv', index=False)
-    print("\nFeatures saved to data/processed/features.csv")
-
-
-if __name__ == "__main__":
-    main()
