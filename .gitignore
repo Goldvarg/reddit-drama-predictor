@@ -35,18 +35,9 @@ env/
 .env.local
 praw.ini
 
-# Data files (keep structure, not actual data for large files)
-data/raw/*.csv
-data/raw/*.json
-data/processed/*.csv
-data/processed/*.json
-*.pkl
-*.pickle
-
 # Model files (too large for git)
 models/*.pkl
 models/*.joblib
-models/*.h5
 
 # IDE
 .vscode/

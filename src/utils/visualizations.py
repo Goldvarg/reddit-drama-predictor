@@ -1,8 +1,7 @@
 """
 Visualization utilities for Reddit Drama Predictor.
 
-This module provides functions to create compelling visualizations
-for data analysis and model evaluation.
+Creates visualizations for data analysis and model evaluation.
 """
 
 import pandas as pd
@@ -11,9 +10,7 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 from wordcloud import WordCloud
 from sklearn.metrics import roc_curve, auc, confusion_matrix
-import plotly.graph_objects as go
-import plotly.express as px
-from typing import Dict, List, Optional
+from typing import Dict
 import os
 
 
@@ -27,40 +24,25 @@ class DramaVisualizer:
     """Create visualizations for drama prediction analysis."""
 
     def __init__(self, output_dir: str = 'visualizations'):
-        """
-        Initialize visualizer.
-
-        Args:
-            output_dir: Directory to save visualizations
-        """
+        """Initialize visualizer."""
         self.output_dir = output_dir
         os.makedirs(output_dir, exist_ok=True)
 
-    def plot_class_distribution(
-        self,
-        df: pd.DataFrame,
-        save: bool = True
-    ) -> None:
-        """
-        Plot distribution of locked vs non-locked posts.
-
-        Args:
-            df: DataFrame with is_locked column
-            save: Whether to save the plot
-        """
+    def plot_class_distribution(self, df: pd.DataFrame, save: bool = True) -> None:
+        """Plot distribution of drama vs non-drama posts."""
         fig, ax = plt.subplots(1, 2, figsize=(14, 5))
 
-        # Count plot
-        counts = df['is_locked'].value_counts()
+        counts = df['is_drama'].value_counts()
         colors = ['#2ecc71', '#e74c3c']
-        ax[0].bar(['Not Locked', 'Locked'], counts.values, color=colors)
-        ax[0].set_title('Distribution of Post Status', fontsize=14, fontweight='bold')
+        labels = ['NTA/NAH\n(Not Drama)', 'YTA/ESH\n(Drama)']
+
+        ax[0].bar(labels, [counts.get(0, 0), counts.get(1, 0)], color=colors)
+        ax[0].set_title('Distribution of Verdicts', fontsize=14, fontweight='bold')
         ax[0].set_ylabel('Count')
-        for i, v in enumerate(counts.values):
+        for i, v in enumerate([counts.get(0, 0), counts.get(1, 0)]):
             ax[0].text(i, v + 50, str(v), ha='center', fontweight='bold')
 
-        # Pie chart
-        ax[1].pie(counts.values, labels=['Not Locked', 'Locked'], autopct='%1.1f%%',
+        ax[1].pie([counts.get(0, 0), counts.get(1, 0)], labels=labels, autopct='%1.1f%%',
                   colors=colors, startangle=90)
         ax[1].set_title('Percentage Distribution', fontsize=14, fontweight='bold')
 
@@ -68,41 +50,29 @@ class DramaVisualizer:
 
         if save:
             plt.savefig(f'{self.output_dir}/class_distribution.png', dpi=300, bbox_inches='tight')
-        plt.show()
+        plt.close()
 
-    def plot_drama_heatmap(
-        self,
-        df: pd.DataFrame,
-        save: bool = True
-    ) -> None:
-        """
-        Create heatmap of drama by subreddit and time.
+    def plot_verdict_breakdown(self, df: pd.DataFrame, save: bool = True) -> None:
+        """Plot breakdown of all verdict types."""
+        plt.figure(figsize=(10, 6))
 
-        Args:
-            df: DataFrame with subreddit, hour_of_day, and is_locked
-            save: Whether to save the plot
-        """
-        if 'hour_of_day' not in df.columns:
-            print("hour_of_day column not found, skipping heatmap")
-            return
+        verdict_counts = df['verdict_clean'].value_counts()
+        colors = {'nta': '#2ecc71', 'nah': '#27ae60', 'yta': '#e74c3c', 'esh': '#c0392b'}
+        bar_colors = [colors.get(v, '#3498db') for v in verdict_counts.index]
 
-        # Calculate drama rate by subreddit and hour
-        drama_by_time = df.groupby(['subreddit', 'hour_of_day'])['is_locked'].mean().reset_index()
-        drama_pivot = drama_by_time.pivot(index='subreddit', columns='hour_of_day', values='is_locked')
+        plt.bar(verdict_counts.index.str.upper(), verdict_counts.values, color=bar_colors)
+        plt.title('Distribution of AITA Verdicts', fontsize=14, fontweight='bold')
+        plt.xlabel('Verdict')
+        plt.ylabel('Count')
 
-        # Create heatmap
-        plt.figure(figsize=(16, 8))
-        sns.heatmap(drama_pivot, cmap='YlOrRd', annot=False, fmt='.2f',
-                    cbar_kws={'label': 'Drama Rate (Locked Posts %)'})
-        plt.title('Drama Heatmap: Locked Post Rate by Subreddit and Hour of Day',
-                  fontsize=16, fontweight='bold', pad=20)
-        plt.xlabel('Hour of Day', fontsize=12)
-        plt.ylabel('Subreddit', fontsize=12)
+        for i, v in enumerate(verdict_counts.values):
+            plt.text(i, v + 50, str(v), ha='center', fontweight='bold')
+
         plt.tight_layout()
 
         if save:
-            plt.savefig(f'{self.output_dir}/drama_heatmap.png', dpi=300, bbox_inches='tight')
-        plt.show()
+            plt.savefig(f'{self.output_dir}/verdict_breakdown.png', dpi=300, bbox_inches='tight')
+        plt.close()
 
     def plot_feature_importance(
         self,
@@ -111,32 +81,22 @@ class DramaVisualizer:
         top_n: int = 15,
         save: bool = True
     ) -> None:
-        """
-        Plot feature importance.
-
-        Args:
-            importance_df: DataFrame with feature and importance columns
-            model_name: Name of the model
-            top_n: Number of top features to show
-            save: Whether to save the plot
-        """
-        # Get top N features
+        """Plot feature importance."""
         top_features = importance_df.head(top_n).sort_values('importance')
 
-        # Create horizontal bar plot
         plt.figure(figsize=(10, 8))
         colors = plt.cm.RdYlGn(np.linspace(0.3, 0.9, len(top_features)))
         plt.barh(range(len(top_features)), top_features['importance'], color=colors)
         plt.yticks(range(len(top_features)), top_features['feature'])
         plt.xlabel('Importance', fontsize=12)
-        plt.title(f'Top {top_n} Feature Importance - {model_name.upper()}',
+        plt.title(f'Top {top_n} Feature Importance - {model_name.replace("_", " ").title()}',
                   fontsize=14, fontweight='bold')
         plt.tight_layout()
 
         if save:
             plt.savefig(f'{self.output_dir}/feature_importance_{model_name}.png',
                        dpi=300, bbox_inches='tight')
-        plt.show()
+        plt.close()
 
     def plot_confusion_matrix(
         self,
@@ -145,22 +105,14 @@ class DramaVisualizer:
         model_name: str,
         save: bool = True
     ) -> None:
-        """
-        Plot confusion matrix.
-
-        Args:
-            y_true: True labels
-            y_pred: Predicted labels
-            model_name: Name of the model
-            save: Whether to save the plot
-        """
+        """Plot confusion matrix."""
         cm = confusion_matrix(y_true, y_pred)
 
         plt.figure(figsize=(8, 6))
         sns.heatmap(cm, annot=True, fmt='d', cmap='Blues', cbar=False,
-                   xticklabels=['Not Locked', 'Locked'],
-                   yticklabels=['Not Locked', 'Locked'])
-        plt.title(f'Confusion Matrix - {model_name.upper()}',
+                   xticklabels=['NTA/NAH', 'YTA/ESH'],
+                   yticklabels=['NTA/NAH', 'YTA/ESH'])
+        plt.title(f'Confusion Matrix - {model_name.replace("_", " ").title()}',
                   fontsize=14, fontweight='bold')
         plt.ylabel('Actual', fontsize=12)
         plt.xlabel('Predicted', fontsize=12)
@@ -169,20 +121,10 @@ class DramaVisualizer:
         if save:
             plt.savefig(f'{self.output_dir}/confusion_matrix_{model_name}.png',
                        dpi=300, bbox_inches='tight')
-        plt.show()
+        plt.close()
 
-    def plot_roc_curves(
-        self,
-        models_data: Dict,
-        save: bool = True
-    ) -> None:
-        """
-        Plot ROC curves for multiple models.
-
-        Args:
-            models_data: Dict with model names as keys and (y_true, y_pred_proba) tuples
-            save: Whether to save the plot
-        """
+    def plot_roc_curves(self, models_data: Dict, save: bool = True) -> None:
+        """Plot ROC curves for multiple models."""
         plt.figure(figsize=(10, 8))
 
         colors = ['#e74c3c', '#3498db', '#2ecc71', '#f39c12']
@@ -206,7 +148,7 @@ class DramaVisualizer:
 
         if save:
             plt.savefig(f'{self.output_dir}/roc_curves.png', dpi=300, bbox_inches='tight')
-        plt.show()
+        plt.close()
 
     def create_wordcloud(
         self,
@@ -215,19 +157,9 @@ class DramaVisualizer:
         save: bool = True,
         filename: str = 'wordcloud.png'
     ) -> None:
-        """
-        Create word cloud from text.
-
-        Args:
-            text_series: Series of text data
-            title: Title for the plot
-            save: Whether to save the plot
-            filename: Filename to save
-        """
-        # Combine all text
+        """Create word cloud from text."""
         text = ' '.join(text_series.dropna().astype(str))
 
-        # Create word cloud
         wordcloud = WordCloud(
             width=1200,
             height=600,
@@ -246,85 +178,63 @@ class DramaVisualizer:
 
         if save:
             plt.savefig(f'{self.output_dir}/{filename}', dpi=300, bbox_inches='tight')
-        plt.show()
+        plt.close()
 
-    def plot_sentiment_distribution(
-        self,
-        df: pd.DataFrame,
-        save: bool = True
-    ) -> None:
-        """
-        Plot sentiment distribution by drama status.
-
-        Args:
-            df: DataFrame with sentiment scores and is_locked
-            save: Whether to save the plot
-        """
+    def plot_sentiment_distribution(self, df: pd.DataFrame, save: bool = True) -> None:
+        """Plot sentiment distribution by drama status."""
         fig, axes = plt.subplots(2, 2, figsize=(14, 10))
 
         # VADER compound
-        axes[0, 0].hist([df[df['is_locked'] == False]['vader_compound'],
-                        df[df['is_locked'] == True]['vader_compound']],
-                       bins=30, label=['Not Locked', 'Locked'], color=['#2ecc71', '#e74c3c'], alpha=0.7)
+        axes[0, 0].hist([df[df['is_drama'] == 0]['vader_compound'],
+                        df[df['is_drama'] == 1]['vader_compound']],
+                       bins=30, label=['NTA/NAH', 'YTA/ESH'], color=['#2ecc71', '#e74c3c'], alpha=0.7)
         axes[0, 0].set_title('VADER Compound Sentiment', fontweight='bold')
         axes[0, 0].set_xlabel('Sentiment Score')
         axes[0, 0].set_ylabel('Frequency')
         axes[0, 0].legend()
 
         # TextBlob polarity
-        axes[0, 1].hist([df[df['is_locked'] == False]['textblob_polarity'],
-                        df[df['is_locked'] == True]['textblob_polarity']],
-                       bins=30, label=['Not Locked', 'Locked'], color=['#2ecc71', '#e74c3c'], alpha=0.7)
+        axes[0, 1].hist([df[df['is_drama'] == 0]['textblob_polarity'],
+                        df[df['is_drama'] == 1]['textblob_polarity']],
+                       bins=30, label=['NTA/NAH', 'YTA/ESH'], color=['#2ecc71', '#e74c3c'], alpha=0.7)
         axes[0, 1].set_title('TextBlob Polarity', fontweight='bold')
         axes[0, 1].set_xlabel('Polarity Score')
         axes[0, 1].set_ylabel('Frequency')
         axes[0, 1].legend()
 
         # Profanity count
-        axes[1, 0].hist([df[df['is_locked'] == False]['profanity_count'],
-                        df[df['is_locked'] == True]['profanity_count']],
-                       bins=20, label=['Not Locked', 'Locked'], color=['#2ecc71', '#e74c3c'], alpha=0.7)
+        axes[1, 0].hist([df[df['is_drama'] == 0]['profanity_count'],
+                        df[df['is_drama'] == 1]['profanity_count']],
+                       bins=20, label=['NTA/NAH', 'YTA/ESH'], color=['#2ecc71', '#e74c3c'], alpha=0.7)
         axes[1, 0].set_title('Profanity Count', fontweight='bold')
         axes[1, 0].set_xlabel('Count')
         axes[1, 0].set_ylabel('Frequency')
         axes[1, 0].legend()
 
         # Drama keywords
-        axes[1, 1].hist([df[df['is_locked'] == False]['drama_keyword_count'],
-                        df[df['is_locked'] == True]['drama_keyword_count']],
-                       bins=20, label=['Not Locked', 'Locked'], color=['#2ecc71', '#e74c3c'], alpha=0.7)
+        axes[1, 1].hist([df[df['is_drama'] == 0]['drama_keyword_count'],
+                        df[df['is_drama'] == 1]['drama_keyword_count']],
+                       bins=20, label=['NTA/NAH', 'YTA/ESH'], color=['#2ecc71', '#e74c3c'], alpha=0.7)
         axes[1, 1].set_title('Drama Keyword Count', fontweight='bold')
         axes[1, 1].set_xlabel('Count')
         axes[1, 1].set_ylabel('Frequency')
         axes[1, 1].legend()
 
-        plt.suptitle('Feature Distributions by Drama Status', fontsize=16, fontweight='bold', y=1.00)
+        plt.suptitle('Feature Distributions by Verdict Type', fontsize=16, fontweight='bold', y=1.00)
         plt.tight_layout()
 
         if save:
             plt.savefig(f'{self.output_dir}/sentiment_distribution.png', dpi=300, bbox_inches='tight')
-        plt.show()
+        plt.close()
 
-    def plot_model_comparison(
-        self,
-        results: Dict,
-        save: bool = True
-    ) -> None:
-        """
-        Plot model comparison across metrics.
-
-        Args:
-            results: Dictionary of model results
-            save: Whether to save the plot
-        """
-        # Prepare data
+    def plot_model_comparison(self, results: Dict, save: bool = True) -> None:
+        """Plot model comparison across metrics."""
         metrics = ['accuracy', 'precision', 'recall', 'f1_score', 'roc_auc']
         models = list(results.keys())
 
         data = {metric: [results[model][metric] for model in models] for metric in metrics}
         df_results = pd.DataFrame(data, index=models)
 
-        # Create grouped bar plot
         fig, ax = plt.subplots(figsize=(12, 6))
         x = np.arange(len(models))
         width = 0.15
@@ -348,72 +258,24 @@ class DramaVisualizer:
 
         if save:
             plt.savefig(f'{self.output_dir}/model_comparison.png', dpi=300, bbox_inches='tight')
-        plt.show()
+        plt.close()
 
-    def plot_time_patterns(
-        self,
-        df: pd.DataFrame,
-        save: bool = True
-    ) -> None:
-        """
-        Plot drama patterns by time of day and day of week.
+    def plot_text_length_distribution(self, df: pd.DataFrame, save: bool = True) -> None:
+        """Plot text length distribution by verdict."""
+        plt.figure(figsize=(12, 6))
 
-        Args:
-            df: DataFrame with time features
-            save: Whether to save the plot
-        """
-        if 'hour_of_day' not in df.columns or 'day_of_week' not in df.columns:
-            print("Time columns not found, skipping time patterns plot")
-            return
+        drama = df[df['is_drama'] == 1]['word_count']
+        not_drama = df[df['is_drama'] == 0]['word_count']
 
-        fig, axes = plt.subplots(1, 2, figsize=(16, 5))
-
-        # Drama rate by hour
-        hour_drama = df.groupby('hour_of_day')['is_locked'].mean()
-        axes[0].plot(hour_drama.index, hour_drama.values, marker='o', linewidth=2,
-                    markersize=8, color='#e74c3c')
-        axes[0].fill_between(hour_drama.index, hour_drama.values, alpha=0.3, color='#e74c3c')
-        axes[0].set_xlabel('Hour of Day', fontsize=12)
-        axes[0].set_ylabel('Drama Rate (% Locked)', fontsize=12)
-        axes[0].set_title('Drama Rate by Hour of Day', fontsize=14, fontweight='bold')
-        axes[0].grid(True, alpha=0.3)
-        axes[0].set_xticks(range(0, 24, 2))
-
-        # Drama rate by day of week
-        day_names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-        day_drama = df.groupby('day_of_week')['is_locked'].mean()
-        colors = ['#3498db' if i < 5 else '#e74c3c' for i in range(7)]
-        axes[1].bar(range(7), day_drama.values, color=colors)
-        axes[1].set_xlabel('Day of Week', fontsize=12)
-        axes[1].set_ylabel('Drama Rate (% Locked)', fontsize=12)
-        axes[1].set_title('Drama Rate by Day of Week', fontsize=14, fontweight='bold')
-        axes[1].set_xticks(range(7))
-        axes[1].set_xticklabels(day_names)
-        axes[1].grid(axis='y', alpha=0.3)
-
+        plt.hist([not_drama, drama], bins=50, label=['NTA/NAH', 'YTA/ESH'],
+                 color=['#2ecc71', '#e74c3c'], alpha=0.7)
+        plt.xlabel('Word Count', fontsize=12)
+        plt.ylabel('Frequency', fontsize=12)
+        plt.title('Post Length Distribution by Verdict', fontsize=14, fontweight='bold')
+        plt.legend()
+        plt.xlim(0, 2000)
         plt.tight_layout()
 
         if save:
-            plt.savefig(f'{self.output_dir}/time_patterns.png', dpi=300, bbox_inches='tight')
-        plt.show()
-
-
-def main():
-    """Example usage of DramaVisualizer."""
-    # Load data
-    df = pd.read_csv('data/processed/features.csv')
-
-    # Create visualizer
-    viz = DramaVisualizer()
-
-    # Create visualizations
-    viz.plot_class_distribution(df)
-    viz.plot_drama_heatmap(df)
-    viz.plot_sentiment_distribution(df)
-    viz.plot_time_patterns(df)
-
-    print(f"\n✓ Visualizations saved to {viz.output_dir}/")
-
-
-if __name__ == "__main__":
-    main()
+            plt.savefig(f'{self.output_dir}/text_length_distribution.png', dpi=300, bbox_inches='tight')
+        plt.close()
